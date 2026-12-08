@@ -28,16 +28,43 @@
 
     <div id="tracker" class="tracker">
         <div class="tracker-toolbar">
-            <input id="api-address" aria-label="API address">
+            <select id="connection-source" aria-label="Connect to">
+                <option value="local">Local game</option>
+                <option value="room">Archipelago</option>
+            </select>
             <span class="connection-status">
                 <span id="status-light" class="status-light"></span>
                 <span id="status-message">Not connected</span>
             </span>
-            <button id="broadcast-view-button">Broadcast view</button>
+            <button id="broadcast-view-button" title="Opens the broadcast view and copies its link for OBS">Broadcast view</button>
+            <div class="connection-fields">
+                <input id="api-address" aria-label="API address">
+                <span id="room-fields" class="room-fields" hidden>
+                    <input id="room-address" aria-label="Room address" placeholder="archipelago.gg:38281">
+                    <input id="room-slot" aria-label="Slot name" placeholder="Slot name">
+                    <input id="room-password" type="password" aria-label="Room password" placeholder="Password">
+                    <button id="room-connect-button" type="button">Connect</button>
+                </span>
+            </div>
         </div>
 
         <div id="world-list" class="panel world-list"></div>
         <div id="item-grid" class="panel item-grid"></div>
+
+        <details id="tracker-options" class="panel dropdown">
+            <summary>Tracker options</summary>
+            <div class="tracker-options-heading">Important checks</div>
+            <div id="important-check-options" class="tracker-options-list"></div>
+            <div class="tracker-options-heading">Tracked items</div>
+            <div id="item-group-toggles" class="tracker-options-list"></div>
+            <div class="tracker-options-heading">Appearance</div>
+            <div id="broadcast-options" class="tracker-options-list"></div>
+            <button type="button" id="reset-options-button" class="reset-options-button">Reset to defaults</button>
+            <button type="button" id="save-options-button" class="reset-options-button">Save to file</button>
+            <button type="button" id="load-options-button" class="reset-options-button">Load from file</button>
+            <input type="file" id="load-options-file-input" accept=".json" hidden>
+            <div id="options-file-result" class="tracker-option-note"></div>
+        </details>
 
         <details class="panel dropdown">
             <summary>Seed</summary>
@@ -58,6 +85,9 @@
             Icons and fonts:
             <a href="https://televo.github.io/kingdom-hearts-recollection" target="_blank" rel="noopener">Kingdom Hearts Re:Collection</a>
             by Televo.
+            Ability and synthesis material icons:
+            <a href="https://github.com/culk/Kingdom-Hearts-FM-AP-Tracker" target="_blank" rel="noopener">Kingdom Hearts FM AP Tracker</a>
+            by culk (MIT).
         </div>
     </div>
 </div>
@@ -66,6 +96,8 @@
 <script src="tracker/tracker-shared-state.js"></script>
 <script src="tracker/tracker-html-helpers.js"></script>
 <script src="tracker/tracker-api.js"></script>
+<script src="tracker/tracker-connection.js"></script>
+<script src="tracker/tracker-archipelago.js"></script><script src="tracker/tracker-options.js"></script>
 <script src="tracker/tracker-item-counting.js"></script>
 <script src="tracker/tracker-state.js"></script>
 <script src="tracker/tracker-worlds.js"></script>

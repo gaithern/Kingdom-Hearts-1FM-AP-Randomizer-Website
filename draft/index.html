@@ -45,6 +45,15 @@
             <div id="game-section" class="card" style="display:none;">
                 <h3>Draft Game <span id="join-code-label"></span> <button class="ghost-button" id="leave-game-button">Leave</button></h3>
                 <div id="seat-list" class="seat-list"></div>
+
+                <div id="host-order-section" style="display:none;">
+                    <h3>Host: Player Order</h3>
+                    <p class="seed-actions__hint">Seat 1 picks first. Change or shuffle the order any time before the draft starts.</p>
+                    <div id="host-order-list" class="item-pool"></div>
+                    <div class="action-row">
+                        <button type="button" class="secondary" id="shuffle-order-button">Shuffle Order</button>
+                    </div>
+                </div>
                 <div id="status-message" class="result-box"></div>
 
                 <div id="pool-section" style="display:none;">
@@ -52,13 +61,10 @@
                     <div id="item-pool" class="item-pool"></div>
                 </div>
 
-                <div id="yaml-section" style="display:none;">
-                    <h3>Host: Re-upload Settings</h3>
-                    <p class="seed-actions__hint">Upload a different YAML to re-roll the seed before the draft starts (or to retry if generation failed).</p>
-                    <div class="action-row">
-                        <input type="file" id="yaml-file-input" accept=".yaml,.yml">
-                        <button id="upload-yaml-button">Upload &amp; Generate</button>
-                    </div>
+                <div id="starting-items-section" style="display:none;">
+                    <h3>Starting Inventory</h3>
+                    <p class="seed-actions__hint" id="starting-items-hint"></p>
+                    <div id="starting-items" class="item-pool"></div>
                 </div>
 
                 <div id="candidate-section" style="display:none;">
@@ -69,6 +75,12 @@
                         <button type="button" class="secondary" id="select-none-candidates-button">Select None</button>
                         <span id="candidate-count" class="pool-count"></span>
                     </div>
+                    <div class="action-row">
+                        <button type="button" class="secondary" id="save-pool-button">Save Pool to File</button>
+                        <button type="button" class="secondary" id="load-pool-button">Load Pool from File</button>
+                        <input type="file" id="load-pool-file-input" accept=".json" style="display:none;">
+                    </div>
+                    <div id="pool-file-result" class="result-box"></div>
                     <div id="candidate-groups" class="candidate-list"></div>
                 </div>
 
@@ -104,6 +116,8 @@
                 const CATEGORY_ICONS = {
                     'Abilities': 'Minimal/Config/Ability.png',
                     'Shared Abilities': 'Minimal/Config/Ability.png',
+                    'Donald Abilities': 'Minimal/Config/Ability.png',
+                    'Goofy Abilities': 'Minimal/Config/Ability.png',
                     'Accessories': 'Minimal/Config/Accessory.png',
                     'Accessory': 'Minimal/Config/Accessory.png',
                     'Cups': 'Minimal/Key Items/KH1 Key Items/Olympus Cups.png',
@@ -137,6 +151,8 @@
                 let candidatesKey = null;
                 let selectedCandidates = new Map();
                 let requiredPoolSize = 0;
+                let serverSettings = [];
+                const serverSettingsLoaded = loadServerSettings();
 
                 function setResultState(el, message, type = 'info') {
                     el.innerHTML = message;
@@ -195,7 +211,7 @@
                             <span>Number of Grids</span>
                             <input type="text" id="num-grids-input" value="3">
                         </label>
-                        <label class="draft-form__field draft-form__field--wide">
+                        <label class="draft-form__field draft-form__field--wide" id="create-yaml-field">
                             <span>Settings YAML</span>
                             <span class="file-picker">
                                 <input type="file" class="file-picker__input" id="create-yaml-file-input" accept=".yaml,.yml">
@@ -226,6 +242,71 @@
                         const file = yamlFileInput.files[0];
                         document.getElementById('create-yaml-file-name').textContent = file ? file.name : 'No file chosen';
                     });
+
+                    serverSettingsLoaded.then(() => {
+                        const yamlField = document.getElementById('create-yaml-field');
+                        addServerSettingFields(container, yamlField, 'create-');
+                    });
+                }
+
+                async function loadServerSettings() {
+                    try {
+                        const data = await apiGet('/kh1_options');
+                        serverSettings = data.server_settings || [];
+                    } catch (error) {
+                        serverSettings = [];
+                    }
+                }
+
+                function makeServerSettingControl(setting) {
+                    if (setting.type === 'select') {
+                        const dropdown = document.createElement('select');
+                        for (const choice of setting.options) {
+                            const option = document.createElement('option');
+                            option.value = choice.value;
+                            option.textContent = choice.text;
+                            dropdown.appendChild(option);
+                        }
+                        return dropdown;
+                    }
+                    const numberBox = document.createElement('input');
+                    numberBox.type = 'number';
+                    numberBox.min = setting.min;
+                    numberBox.max = setting.max;
+                    return numberBox;
+                }
+
+                function makeServerSettingField(setting, idPrefix) {
+                    const field = document.createElement('label');
+                    field.className = 'draft-form__field';
+                    field.title = setting.description;
+
+                    const title = document.createElement('span');
+                    title.textContent = setting.label;
+                    field.appendChild(title);
+
+                    const control = makeServerSettingControl(setting);
+                    control.id = idPrefix + setting.key;
+                    control.value = setting.default;
+                    field.appendChild(control);
+                    return field;
+                }
+
+                function addServerSettingFields(container, beforeElement, idPrefix) {
+                    for (const setting of serverSettings) {
+                        container.insertBefore(makeServerSettingField(setting, idPrefix), beforeElement);
+                    }
+                }
+
+                function getServerSettingValues(idPrefix) {
+                    const values = {};
+                    for (const setting of serverSettings) {
+                        const control = document.getElementById(idPrefix + setting.key);
+                        if (control) {
+                            values[setting.key] = control.value;
+                        }
+                    }
+                    return values;
                 }
 
                 async function createGame() {
@@ -253,7 +334,7 @@
                         return;
                     }
                     enterGame(data.join_code);
-                    await uploadYamlFile(yamlFile);
+                    await uploadYamlFile(yamlFile, getServerSettingValues('create-'));
                 }
 
                 async function joinGame() {
@@ -351,6 +432,225 @@
                     });
                 }
 
+                function inventoryRowHtml(inventoryItem) {
+                    const icon = iconFor(inventoryItem.item_name, inventoryItem.category);
+                    let iconImage = '';
+                    if (icon) {
+                        iconImage = `<img class="pool-icon" src="${icon}" alt="" loading="lazy">`;
+                    }
+                    const totalQuantity = inventoryItem.seed_quantity + inventoryItem.drafted_quantity;
+                    let countText = '';
+                    if (totalQuantity > 1) {
+                        countText = ` <span class="pool-count">&times;${totalQuantity}</span>`;
+                    }
+                    let sourceText = 'Seed';
+                    if (inventoryItem.seed_quantity > 0 && inventoryItem.drafted_quantity > 0) {
+                        sourceText = 'Seed + Drafted';
+                    } else if (inventoryItem.drafted_quantity > 0) {
+                        sourceText = 'Drafted';
+                    }
+                    return `
+                        <tr>
+                            <td>${iconImage}${escapeHtml(inventoryItem.item_name)}${countText}</td>
+                            <td>${escapeHtml(inventoryItem.category)}</td>
+                            <td class="pool-count">${sourceText}</td>
+                        </tr>`;
+                }
+
+                function inventoryTableHtml(inventoryItems) {
+                    if (inventoryItems.length === 0) {
+                        return '<p class="seed-actions__hint">Nothing yet.</p>';
+                    }
+                    let rows = '';
+                    for (const inventoryItem of inventoryItems) {
+                        rows = rows + inventoryRowHtml(inventoryItem);
+                    }
+                    return `
+                        <table class="location-table">
+                            <thead><tr><th>Item</th><th>Category</th><th>From</th></tr></thead>
+                            <tbody>${rows}</tbody>
+                        </table>`;
+                }
+
+                function buildCategoryByItemName(state) {
+                    const categoryByItemName = new Map();
+                    for (const candidate of state.candidates) {
+                        categoryByItemName.set(candidate.item_name, candidate.category);
+                    }
+                    for (const startingItem of state.starting_items) {
+                        categoryByItemName.set(startingItem.item_name, startingItem.category);
+                    }
+                    return categoryByItemName;
+                }
+
+                function compareInventoryItems(firstItem, secondItem) {
+                    const categoryOrder = firstItem.category.localeCompare(secondItem.category);
+                    if (categoryOrder !== 0) {
+                        return categoryOrder;
+                    }
+                    return firstItem.item_name.localeCompare(secondItem.item_name);
+                }
+
+                function buildSeatInventory(state, seatNumber, categoryByItemName) {
+                    const inventoryByItemName = new Map();
+                    for (const startingItem of state.starting_items) {
+                        inventoryByItemName.set(startingItem.item_name, {
+                            item_name: startingItem.item_name,
+                            category: startingItem.category,
+                            seed_quantity: startingItem.quantity,
+                            drafted_quantity: 0,
+                        });
+                    }
+                    for (const pick of state.picks) {
+                        if (pick.seat_number !== seatNumber) {
+                            continue;
+                        }
+                        if (!inventoryByItemName.has(pick.item_name)) {
+                            inventoryByItemName.set(pick.item_name, {
+                                item_name: pick.item_name,
+                                category: categoryByItemName.get(pick.item_name) || '',
+                                seed_quantity: 0,
+                                drafted_quantity: 0,
+                            });
+                        }
+                        const inventoryItem = inventoryByItemName.get(pick.item_name);
+                        inventoryItem.drafted_quantity = inventoryItem.drafted_quantity + 1;
+                    }
+                    const inventoryItems = Array.from(inventoryByItemName.values());
+                    inventoryItems.sort(compareInventoryItems);
+                    return inventoryItems;
+                }
+
+                function seatsWithYoursFirst(seats, yourSeatNumber) {
+                    const orderedSeats = [];
+                    for (const seat of seats) {
+                        if (seat.seat_number === yourSeatNumber) {
+                            orderedSeats.push(seat);
+                        }
+                    }
+                    for (const seat of seats) {
+                        if (seat.seat_number !== yourSeatNumber) {
+                            orderedSeats.push(seat);
+                        }
+                    }
+                    return orderedSeats;
+                }
+
+                function renderSeedStartingItems(state) {
+                    document.getElementById('starting-items-hint').textContent =
+                        'Everyone starts the seed with these items. Drafted items are added to each player\'s inventory once the draft starts.';
+                    const seedOnlyInventory = buildSeatInventory(state, null, new Map());
+                    document.getElementById('starting-items').innerHTML = inventoryTableHtml(seedOnlyInventory);
+                }
+
+                function renderEveryPlayersInventory(state) {
+                    document.getElementById('starting-items-hint').textContent =
+                        'Each player\'s starting inventory: the seed\'s starting items plus what they have drafted.';
+                    const categoryByItemName = buildCategoryByItemName(state);
+                    let html = '';
+                    for (const seat of seatsWithYoursFirst(state.seats, state.your_seat_number)) {
+                        let youText = '';
+                        if (seat.seat_number === state.your_seat_number) {
+                            youText = ' (you)';
+                        }
+                        const seatInventory = buildSeatInventory(state, seat.seat_number, categoryByItemName);
+                        html = html + `
+                            <h4>Seat ${seat.seat_number}: ${escapeHtml(seat.discord_name)}${youText}</h4>
+                            ${inventoryTableHtml(seatInventory)}`;
+                    }
+                    document.getElementById('starting-items').innerHTML = html;
+                }
+
+                function renderStartingItems(state) {
+                    const section = document.getElementById('starting-items-section');
+                    if (!state.starting_items) {
+                        section.style.display = 'none';
+                        return;
+                    }
+                    const draftHasStarted = state.status === 'drafting' || state.status === 'sending_items' || state.status === 'complete';
+                    if (draftHasStarted) {
+                        section.style.display = 'block';
+                        renderEveryPlayersInventory(state);
+                    } else if (state.status === 'pool_selection' && state.starting_items.length > 0) {
+                        section.style.display = 'block';
+                        renderSeedStartingItems(state);
+                    } else {
+                        section.style.display = 'none';
+                    }
+                }
+
+                function orderRowHtml(seat, seatIndex, numberOfSeats) {
+                    let upDisabled = '';
+                    if (seatIndex === 0) {
+                        upDisabled = 'disabled';
+                    }
+                    let downDisabled = '';
+                    if (seatIndex === numberOfSeats - 1) {
+                        downDisabled = 'disabled';
+                    }
+                    return `
+                        <tr>
+                            <td>${seat.seat_number}. ${escapeHtml(seat.discord_name)}</td>
+                            <td>
+                                <button type="button" class="ghost-button move-seat-button" data-seat-index="${seatIndex}" data-direction="-1" ${upDisabled}>&uarr;</button>
+                                <button type="button" class="ghost-button move-seat-button" data-seat-index="${seatIndex}" data-direction="1" ${downDisabled}>&darr;</button>
+                            </td>
+                        </tr>`;
+                }
+
+                function renderHostOrder(state) {
+                    const section = document.getElementById('host-order-section');
+                    const draftNotStarted = state.status === 'lobby' || state.status === 'generating' || state.status === 'pool_selection';
+                    if (!state.is_host || !draftNotStarted) {
+                        section.style.display = 'none';
+                        return;
+                    }
+                    section.style.display = 'block';
+
+                    let rows = '';
+                    for (let seatIndex = 0; seatIndex < state.seats.length; seatIndex++) {
+                        rows = rows + orderRowHtml(state.seats[seatIndex], seatIndex, state.seats.length);
+                    }
+                    const orderList = document.getElementById('host-order-list');
+                    orderList.innerHTML = `
+                        <table class="location-table">
+                            <tbody>${rows}</tbody>
+                        </table>`;
+
+                    const moveButtons = orderList.querySelectorAll('.move-seat-button');
+                    for (const moveButton of moveButtons) {
+                        moveButton.addEventListener('click', () => {
+                            moveSeat(state.seats, Number(moveButton.dataset.seatIndex), Number(moveButton.dataset.direction));
+                        });
+                    }
+                }
+
+                async function moveSeat(seats, seatIndex, direction) {
+                    const seatOrder = [];
+                    for (const seat of seats) {
+                        seatOrder.push(seat.seat_number);
+                    }
+                    const otherIndex = seatIndex + direction;
+                    const movingSeatNumber = seatOrder[seatIndex];
+                    seatOrder[seatIndex] = seatOrder[otherIndex];
+                    seatOrder[otherIndex] = movingSeatNumber;
+                    try {
+                        await apiPost(`/draft/${currentJoinCode}/order`, { seat_order: seatOrder });
+                        pollState();
+                    } catch (error) {
+                        setResultState(statusMessage, escapeHtml(error.message), 'error');
+                    }
+                }
+
+                async function shuffleOrder() {
+                    try {
+                        await apiPost(`/draft/${currentJoinCode}/shuffle_order`, {});
+                        pollState();
+                    } catch (error) {
+                        setResultState(statusMessage, escapeHtml(error.message), 'error');
+                    }
+                }
+
                 function updateCandidateCount() {
                     let selected = 0;
                     selectedCandidates.forEach((copies) => { selected += copies; });
@@ -443,6 +743,102 @@
                     updateCandidateCount();
                 }
 
+                function savePoolToFile() {
+                    const copiesByItemName = {};
+                    selectedCandidates.forEach((copies, itemName) => {
+                        copiesByItemName[itemName] = copies;
+                    });
+                    const fileText = JSON.stringify({ items: copiesByItemName }, null, 2);
+                    const fileBlob = new Blob([fileText], { type: 'application/json' });
+                    const downloadLink = document.createElement('a');
+                    downloadLink.href = URL.createObjectURL(fileBlob);
+                    downloadLink.download = 'draft_pool.json';
+                    downloadLink.click();
+                    URL.revokeObjectURL(downloadLink.href);
+                }
+
+                function readCopiesByItemName(fileText) {
+                    let parsed;
+                    try {
+                        parsed = JSON.parse(fileText);
+                    } catch (error) {
+                        return null;
+                    }
+                    if (!parsed || typeof parsed.items !== 'object' || parsed.items === null || Array.isArray(parsed.items)) {
+                        return null;
+                    }
+                    return parsed.items;
+                }
+
+                function copiesToLoad(requestedCopies, maximumCopies) {
+                    let copies = Math.round(Number(requestedCopies));
+                    if (!Number.isFinite(copies)) {
+                        copies = 1;
+                    }
+                    if (copies > maximumCopies) {
+                        copies = maximumCopies;
+                    }
+                    return copies;
+                }
+
+                function applyLoadedPool(copiesByItemName) {
+                    const loadedItemNames = new Set();
+                    const checkboxes = document.querySelectorAll('.candidate-checkbox');
+                    for (const checkbox of checkboxes) {
+                        const itemName = checkbox.value;
+                        const isInFile = Object.prototype.hasOwnProperty.call(copiesByItemName, itemName);
+                        if (!isInFile) {
+                            setCandidateChecked(checkbox, false);
+                            continue;
+                        }
+                        const copiesInput = checkbox.closest('tr').querySelector('.candidate-copies');
+                        let maximumCopies = 1;
+                        if (copiesInput) {
+                            maximumCopies = Number(copiesInput.max);
+                        }
+                        const copies = copiesToLoad(copiesByItemName[itemName], maximumCopies);
+                        if (copies < 1) {
+                            setCandidateChecked(checkbox, false);
+                            continue;
+                        }
+                        if (copiesInput) {
+                            copiesInput.value = copies;
+                        }
+                        setCandidateChecked(checkbox, true);
+                        loadedItemNames.add(itemName);
+                    }
+                    updateCandidateCount();
+
+                    const skippedItemNames = [];
+                    for (const itemName of Object.keys(copiesByItemName)) {
+                        if (!loadedItemNames.has(itemName)) {
+                            skippedItemNames.push(itemName);
+                        }
+                    }
+                    return { loadedCount: loadedItemNames.size, skippedItemNames: skippedItemNames };
+                }
+
+                async function loadPoolFromFile() {
+                    const fileInput = document.getElementById('load-pool-file-input');
+                    const poolFileResult = document.getElementById('pool-file-result');
+                    const file = fileInput.files[0];
+                    fileInput.value = '';
+                    if (!file) {
+                        return;
+                    }
+                    const copiesByItemName = readCopiesByItemName(await file.text());
+                    if (copiesByItemName === null) {
+                        setResultState(poolFileResult, 'That file is not a saved draft pool.', 'error');
+                        return;
+                    }
+                    const loadResult = applyLoadedPool(copiesByItemName);
+                    let message = `Loaded ${loadResult.loadedCount} item(s).`;
+                    if (loadResult.skippedItemNames.length > 0) {
+                        message = message + ` Skipped ${loadResult.skippedItemNames.length} not in this seed: ${escapeHtml(loadResult.skippedItemNames.join(', '))}`;
+                    }
+                    setResultState(poolFileResult, message, 'success');
+                }
+
                 function setAllCandidates(checked) {
                     document.querySelectorAll('.candidate-checkbox').forEach((checkbox) => setCandidateChecked(checkbox, checked));
                     updateCandidateCount();
@@ -524,6 +920,9 @@
 
                     setResultState(statusMessage, STATUS_LABELS[state.status] || state.status, state.status === 'error' ? 'error' : 'info');
 
+                    renderHostOrder(state);
+                    renderStartingItems(state);
+
                     const hostChoosingPool = state.status === 'pool_selection' && state.is_host;
                     document.getElementById('host-start-section').style.display = hostChoosingPool ? 'flex' : 'none';
                     document.getElementById('candidate-section').style.display = hostChoosingPool ? 'block' : 'none';
@@ -545,11 +944,8 @@
                         poolSection.style.display = 'none';
                     }
 
-                    document.getElementById('yaml-section').style.display =
-                        ((state.status === 'lobby' || state.status === 'pool_selection') && state.is_host) ? 'block' : 'none';
-
                     if (state.status === 'lobby' && state.error_message) {
-                        setResultState(resultSection, `Seed generation failed: ${escapeHtml(state.error_message)}`, 'error');
+                        setResultState(resultSection, `Seed generation failed: ${escapeHtml(state.error_message)}<br>Leave this game and create a new one to try again.`, 'error');
                     } else if (state.status === 'complete') {
                         setResultState(resultSection, `Your room is ready: <a href="${state.room_link}">${state.room_link}</a>`, 'success');
                         stopPolling();
@@ -583,19 +979,13 @@
                     }
                 }
 
-                async function uploadYaml() {
-                    const file = document.getElementById('yaml-file-input').files[0];
-                    if (!file) {
-                        setResultState(resultSection, 'Choose a YAML file first.', 'error');
-                        return;
-                    }
-                    await uploadYamlFile(file);
-                }
-
-                async function uploadYamlFile(file) {
+                async function uploadYamlFile(file, serverSettingValues) {
                     const token = getStoredDiscordToken();
                     const formData = new FormData();
                     formData.append('file', file);
+                    for (const key in serverSettingValues) {
+                        formData.append(key, serverSettingValues[key]);
+                    }
                     try {
                         setResultState(resultSection, 'Uploading and generating - this can take a little while...', 'info');
                         const response = await fetch(`${flaskBase}/draft/${currentJoinCode}/upload_yaml`, {
@@ -626,7 +1016,12 @@
                 document.getElementById('join-game-button').addEventListener('click', joinGame);
                 document.getElementById('leave-game-button').addEventListener('click', leaveGame);
                 document.getElementById('start-draft-button').addEventListener('click', startDraft);
-                document.getElementById('upload-yaml-button').addEventListener('click', uploadYaml);
+                document.getElementById('shuffle-order-button').addEventListener('click', shuffleOrder);
+                document.getElementById('save-pool-button').addEventListener('click', savePoolToFile);
+                document.getElementById('load-pool-button').addEventListener('click', () => {
+                    document.getElementById('load-pool-file-input').click();
+                });
+                document.getElementById('load-pool-file-input').addEventListener('change', loadPoolFromFile);
                 document.getElementById('select-all-candidates-button').addEventListener('click', () => setAllCandidates(true));
                 document.getElementById('select-none-candidates-button').addEventListener('click', () => setAllCandidates(false));
 
